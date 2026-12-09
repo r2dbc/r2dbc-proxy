@@ -53,60 +53,64 @@ public final class ConnectionFactoryCallbackHandler extends CallbackHandlerSuppo
 
         if ("create".equals(methodName)) {
             Object target = this.connectionFactory;
-            StopWatch stopWatch = new StopWatch(this.proxyConfig.getClock());
-
-            // Method execution info
-            MutableMethodExecutionInfo executionInfo = new MutableMethodExecutionInfo();
-            executionInfo.setMethod(method);
-            executionInfo.setMethodArgs(args);
-            executionInfo.setTarget(target);
-
-            // The actual connection has not been created yet, but to populate the connection-level context view (mainly for ValueStore),
-            // an empty ConnectionInfo is created here and set into the execution info.
-            // NOTE: Until it is associated with an actual connection, retrieving the connection (`getOriginalConnection`) and connection ID (`getConnectionId`)
-            // will return null. For example, during `beforeMethod` of `ConnectionFactory#create()`.
-            // This is a design decision to always provide a connection-level ValueStore.
-            DefaultConnectionInfo connectionInfo = new DefaultConnectionInfo();
-            executionInfo.setConnectionInfo(connectionInfo);
-
             Publisher<?> result = (Publisher<?>) this.methodInvocationStrategy.invoke(method, target, args);
 
-            // gh-68: Use special subscriber/subscription dedicated to "ConnectionFactory#create" method.
-            // Normally, method that returns a Publisher uses "proceedExecution(...)" from parent class which uses
-            // "MethodInvocationSubscriber" to perform before/after callback logic.
-            // However, when "ConnectionFactory#create" is used with "usingWhen",
-            // (e.g.: "Mono.usingWhen(connectionFactory.create(), resourceClosure, ...)"), the calling order becomes
-            // ["before-method", actual "create", "resource-closure", "after-method"].
-            // Instead, we want ["before-method", actual "create", *"after-method"*, "resource-closure"]
-            // Therefore, here uses special subscriber that does not invoke "afterMethod" in "onComplete".
-            // Then, instead, use "doOnSuccess()" chained to this mono to call the "afterMethod" callback.
-            // This way, "after-method" is performed before "resource-closure"
-            return Mono.from(result)
-                .cast(Object.class)
-                .transform(Operators.liftPublisher((publisher, subscriber) ->
-                    new ConnectionFactoryCreateMethodInvocationSubscriber(subscriber, executionInfo, proxyConfig)))
-                .map(resultObj -> {
-                    // set produced object as result
-                    executionInfo.setResult(resultObj);
+            // gh-162: A publisher returned by "ConnectionFactory#create" may be subscribed multiple times (e.g. r2dbc-pool),
+            // and each subscription creates a new connection. Build per-connection state per subscription.
+            return Mono.defer(() -> {
+                StopWatch stopWatch = new StopWatch(this.proxyConfig.getClock()).start();
 
-                    // populate ConnectionInfo and returns proxy Connection
-                    Connection connection = (Connection) resultObj;  // original connection
-                    String connectionId = this.proxyConfig.getConnectionIdManager().getId(connection);
-                    connectionInfo.setConnectionId(connectionId);
-                    connectionInfo.setClosed(false);
-                    connectionInfo.setOriginalConnection(connection);
+                // Method execution info
+                MutableMethodExecutionInfo executionInfo = new MutableMethodExecutionInfo();
+                executionInfo.setMethod(method);
+                executionInfo.setMethodArgs(args);
+                executionInfo.setTarget(target);
 
-                    Connection proxyConnection = this.proxyConfig.getProxyFactory().wrapConnection(connection, connectionInfo);
-                    return proxyConnection;
-                })
-                .doOnSuccess((o) -> {
-                    // invoke "afterMethod" callback
-                    executionInfo.setExecuteDuration(stopWatch.getElapsedDuration());
-                    executionInfo.setThreadName(Thread.currentThread().getName());
-                    executionInfo.setThreadId(Thread.currentThread().getId());
-                    executionInfo.setProxyEventType(ProxyEventType.AFTER_METHOD);
-                    this.proxyConfig.getListeners().afterMethod(executionInfo);
-                });
+                // The actual connection has not been created yet, but to populate the connection-level context view (mainly for ValueStore),
+                // an empty ConnectionInfo is created here and set into the execution info.
+                // NOTE: Until it is associated with an actual connection, retrieving the connection (`getOriginalConnection`) and connection ID (`getConnectionId`)
+                // will return null. For example, during `beforeMethod` of `ConnectionFactory#create()`.
+                // This is a design decision to always provide a connection-level ValueStore.
+                DefaultConnectionInfo connectionInfo = new DefaultConnectionInfo();
+                executionInfo.setConnectionInfo(connectionInfo);
+
+                // gh-68: Use special subscriber/subscription dedicated to "ConnectionFactory#create" method.
+                // Normally, method that returns a Publisher uses "proceedExecution(...)" from parent class which uses
+                // "MethodInvocationSubscriber" to perform before/after callback logic.
+                // However, when "ConnectionFactory#create" is used with "usingWhen",
+                // (e.g.: "Mono.usingWhen(connectionFactory.create(), resourceClosure, ...)"), the calling order becomes
+                // ["before-method", actual "create", "resource-closure", "after-method"].
+                // Instead, we want ["before-method", actual "create", *"after-method"*, "resource-closure"]
+                // Therefore, here uses special subscriber that does not invoke "afterMethod" in "onComplete".
+                // Then, instead, use "doOnSuccess()" chained to this mono to call the "afterMethod" callback.
+                // This way, "after-method" is performed before "resource-closure"
+                return Mono.from(result)
+                    .cast(Object.class)
+                    .transform(Operators.liftPublisher((publisher, subscriber) ->
+                        new ConnectionFactoryCreateMethodInvocationSubscriber(subscriber, executionInfo, proxyConfig)))
+                    .map(resultObj -> {
+                        // set produced object as result
+                        executionInfo.setResult(resultObj);
+
+                        // populate ConnectionInfo and returns proxy Connection
+                        Connection connection = (Connection) resultObj;  // original connection
+                        String connectionId = this.proxyConfig.getConnectionIdManager().getId(connection);
+                        connectionInfo.setConnectionId(connectionId);
+                        connectionInfo.setClosed(false);
+                        connectionInfo.setOriginalConnection(connection);
+
+                        Connection proxyConnection = this.proxyConfig.getProxyFactory().wrapConnection(connection, connectionInfo);
+                        return proxyConnection;
+                    })
+                    .doOnSuccess((o) -> {
+                        // invoke "afterMethod" callback
+                        executionInfo.setExecuteDuration(stopWatch.getElapsedDuration());
+                        executionInfo.setThreadName(Thread.currentThread().getName());
+                        executionInfo.setThreadId(Thread.currentThread().getId());
+                        executionInfo.setProxyEventType(ProxyEventType.AFTER_METHOD);
+                        this.proxyConfig.getListeners().afterMethod(executionInfo);
+                    });
+            });
         }
 
         Object result = proceedExecution(method, this.connectionFactory, args, this.proxyConfig.getListeners(), null, null);

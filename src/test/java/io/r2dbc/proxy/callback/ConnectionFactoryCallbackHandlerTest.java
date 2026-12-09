@@ -34,7 +34,9 @@ import reactor.test.StepVerifier;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
@@ -113,6 +115,46 @@ public class ConnectionFactoryCallbackHandlerTest {
 
         assertThat(afterMethod.getTarget()).isSameAs(connectionFactory);
         assertThat(afterMethod.getResult()).isSameAs(originalConnection);
+    }
+
+    @Test
+    void createPublisherSubscribedMultipleTimes() throws Throwable {
+        // gh-162: each subscription to the "create" publisher must get its own ConnectionInfo
+        ConnectionFactory connectionFactory = mock(ConnectionFactory.class);
+        Connection connection1 = mock(Connection.class);
+        Connection connection2 = mock(Connection.class);
+        ConnectionIdManager idManager = mock(ConnectionIdManager.class);
+        when(idManager.getId(connection1)).thenReturn("1");
+        when(idManager.getId(connection2)).thenReturn("2");
+
+        // like a driver, each subscription creates a new connection
+        Iterator<Connection> connections = Arrays.asList(connection1, connection2).iterator();
+        doReturn(Mono.fromSupplier(connections::next)).when(connectionFactory).create();
+
+        List<ConnectionInfo> connectionInfos = new ArrayList<>();
+        ProxyMethodExecutionListener listener = new ProxyMethodExecutionListener() {
+
+            @Override
+            public void afterCreateOnConnectionFactory(MethodExecutionInfo methodExecutionInfo) {
+                connectionInfos.add(methodExecutionInfo.getConnectionInfo());
+            }
+        };
+        ProxyConfig proxyConfig = ProxyConfig.builder().listener(listener).connectionIdManager(idManager).build();
+
+        ConnectionFactoryCallbackHandler callback = new ConnectionFactoryCallbackHandler(connectionFactory, proxyConfig);
+        Mono<?> result = Mono.from((Publisher<?>) callback.invoke(connectionFactory, CREATE_METHOD, null));
+
+        result.block();
+        result.block();
+
+        assertThat(connectionInfos).hasSize(2);
+        ConnectionInfo info1 = connectionInfos.get(0);
+        ConnectionInfo info2 = connectionInfos.get(1);
+        assertThat(info1).isNotSameAs(info2);
+        assertThat(info1.getConnectionId()).isEqualTo("1");
+        assertThat(info1.getOriginalConnection()).isSameAs(connection1);
+        assertThat(info2.getConnectionId()).isEqualTo("2");
+        assertThat(info2.getOriginalConnection()).isSameAs(connection2);
     }
 
     @Test
