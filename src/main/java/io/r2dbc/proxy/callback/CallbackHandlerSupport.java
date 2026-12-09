@@ -37,6 +37,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Defines methods to augment execution of proxy methods used by child classes.
@@ -153,21 +154,15 @@ abstract class CallbackHandlerSupport implements CallbackHandler {
         Assert.requireNonNull(target, "target must not be null");
         Assert.requireNonNull(listener, "listener must not be null");
 
-        StopWatch stopWatch = new StopWatch(this.proxyConfig.getClock());
-
-        MutableMethodExecutionInfo executionInfo = new MutableMethodExecutionInfo();
-        executionInfo.setMethod(method);
-        executionInfo.setMethodArgs(args);
-        executionInfo.setTarget(target);
-        executionInfo.setConnectionInfo(connectionInfo);
-
         Class<?> returnType = method.getReturnType();
 
         if (Publisher.class.isAssignableFrom(returnType)) {
             Publisher<?> result = (Publisher<?>) this.methodInvocationStrategy.invoke(method, target, args);
+            // The result publisher may be subscribed multiple times (e.g. retry). The lift function is applied
+            // per subscription, so each subscription gets its own execution info.
             Function<? super Publisher<Object>, ? extends Publisher<Object>> transformer =
                 Operators.liftPublisher((publisher, subscriber) ->
-                    new MethodInvocationSubscriber(subscriber, executionInfo, proxyConfig, onComplete));
+                    new MethodInvocationSubscriber(subscriber, createMethodExecutionInfo(method, target, args, connectionInfo), proxyConfig, onComplete));
             if (result instanceof Mono) {
                 return ((Mono<?>) result).cast(Object.class).transform(transformer);
             } else {
@@ -175,6 +170,8 @@ abstract class CallbackHandlerSupport implements CallbackHandler {
             }
         } else {
             // for method that generates non-publisher, execution happens when it is invoked.
+            StopWatch stopWatch = new StopWatch(this.proxyConfig.getClock());
+            MutableMethodExecutionInfo executionInfo = createMethodExecutionInfo(method, target, args, connectionInfo);
 
             executionInfo.setThreadName(Thread.currentThread().getName());
             executionInfo.setThreadId(Thread.currentThread().getId());
@@ -205,29 +202,44 @@ abstract class CallbackHandlerSupport implements CallbackHandler {
 
     }
 
+    private MutableMethodExecutionInfo createMethodExecutionInfo(Method method, Object target, @Nullable Object[] args, @Nullable ConnectionInfo connectionInfo) {
+        MutableMethodExecutionInfo executionInfo = new MutableMethodExecutionInfo();
+        executionInfo.setMethod(method);
+        executionInfo.setMethodArgs(args);
+        executionInfo.setTarget(target);
+        executionInfo.setConnectionInfo(connectionInfo);
+        return executionInfo;
+    }
+
     /**
      * Augment query execution result to hook up listener lifecycle.
+     * <p>
+     * The result publisher may be subscribed multiple times (e.g. retry). Each subscription gets its own
+     * execution info from {@code executionInfoSupplier}.
      *
-     * @param publisher     query invocation result publisher
-     * @param executionInfo query execution context info
+     * @param publisher             query invocation result publisher
+     * @param executionInfoSupplier supplies a new query execution context info per subscription
      * @return query invocation result flux
      * @throws IllegalArgumentException if {@code flux} is {@code null}
-     * @throws IllegalArgumentException if {@code executionInfo} is {@code null}
+     * @throws IllegalArgumentException if {@code executionInfoSupplier} is {@code null}
      */
-    protected Flux<? extends Result> interceptQueryExecution(Publisher<? extends Result> publisher, MutableQueryExecutionInfo executionInfo) {
+    protected Flux<? extends Result> interceptQueryExecution(Publisher<? extends Result> publisher, Supplier<MutableQueryExecutionInfo> executionInfoSupplier) {
         Assert.requireNonNull(publisher, "flux must not be null");
-        Assert.requireNonNull(executionInfo, "executionInfo must not be null");
+        Assert.requireNonNull(executionInfoSupplier, "executionInfoSupplier must not be null");
 
-        QueriesExecutionContext queriesExecutionContext = new QueriesExecutionContext(this.proxyConfig.getClock());
         ProxyFactory proxyFactory = this.proxyConfig.getProxyFactory();
-        Function<? super Publisher<Result>, ? extends Publisher<Result>> transformer =
-            Operators.liftPublisher((pub, subscriber) ->
-                new QueryInvocationSubscriber(subscriber, executionInfo, proxyConfig, queriesExecutionContext));
+        return Flux.defer(() -> {
+            MutableQueryExecutionInfo executionInfo = executionInfoSupplier.get();
+            QueriesExecutionContext queriesExecutionContext = new QueriesExecutionContext(this.proxyConfig.getClock());
+            Function<? super Publisher<Result>, ? extends Publisher<Result>> transformer =
+                Operators.liftPublisher((pub, subscriber) ->
+                    new QueryInvocationSubscriber(subscriber, executionInfo, proxyConfig, queriesExecutionContext));
 
-        return Flux.from(publisher)
-            .cast(Result.class)
-            .transform(transformer)
-            .map(queryResult -> proxyFactory.wrapResult(queryResult, executionInfo, queriesExecutionContext));
+            return Flux.from(publisher)
+                .cast(Result.class)
+                .transform(transformer)
+                .map(queryResult -> proxyFactory.wrapResult(queryResult, executionInfo, queriesExecutionContext));
+        });
     }
 
     /**

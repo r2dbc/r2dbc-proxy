@@ -34,7 +34,7 @@ import reactor.util.context.ContextView;
  * Custom subscriber/subscription to invoke query callback.
  *
  * @author Tadaya Tsuyukubo
- * @see CallbackHandlerSupport#interceptQueryExecution(Publisher, MutableQueryExecutionInfo)
+ * @see CallbackHandlerSupport#interceptQueryExecution(Publisher, java.util.function.Supplier)
  */
 class QueryInvocationSubscriber implements CoreSubscriber<Result>, Subscription, Scannable, Fuseable.QueueSubscription<Result> {
 

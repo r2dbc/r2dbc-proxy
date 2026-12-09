@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
  * Custom subscriber/subscription to on {@code Result#[map|getRowsUpdated]}..
  *
  * @author Tadaya Tsuyukubo
- * @see CallbackHandlerSupport#interceptQueryExecution(Publisher, MutableQueryExecutionInfo)
+ * @see CallbackHandlerSupport#interceptQueryExecution(Publisher, java.util.function.Supplier)
  */
 class ResultInvocationSubscriber implements CoreSubscriber<Object>, Subscription, Scannable, Fuseable.QueueSubscription<Object> {
 

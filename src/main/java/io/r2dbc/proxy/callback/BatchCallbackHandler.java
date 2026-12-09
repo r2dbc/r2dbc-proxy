@@ -73,18 +73,21 @@ public final class BatchCallbackHandler extends CallbackHandlerSupport {
                 .map(QueryInfo::new)
                 .collect(toList());
 
-            MutableQueryExecutionInfo execInfo = new MutableQueryExecutionInfo();
-            execInfo.setType(ExecutionType.BATCH);
-            execInfo.setQueries(queryInfoList);
-            execInfo.setBatchSize(this.queries.size());
-            execInfo.setMethod(method);
-            execInfo.setMethodArgs(args);
-            execInfo.setConnectionInfo(this.connectionInfo);
+            int batchSize = this.queries.size();
 
             // API defines "execute()" returns a publisher
             Publisher<? extends Result> publisher = (Publisher<? extends Result>) result;
 
-            return interceptQueryExecution(publisher, execInfo);
+            return interceptQueryExecution(publisher, () -> {
+                MutableQueryExecutionInfo execInfo = new MutableQueryExecutionInfo();
+                execInfo.setType(ExecutionType.BATCH);
+                execInfo.setQueries(queryInfoList);
+                execInfo.setBatchSize(batchSize);
+                execInfo.setMethod(method);
+                execInfo.setMethodArgs(args);
+                execInfo.setConnectionInfo(this.connectionInfo);
+                return execInfo;
+            });
         }
 
         return result;

@@ -138,18 +138,21 @@ public final class StatementCallbackHandler extends CallbackHandlerSupport {
             queryInfo.getBindingsList().addAll(this.bindings);
             List<QueryInfo> queries = Stream.of(queryInfo).collect(toList());
 
-            MutableQueryExecutionInfo execInfo = new MutableQueryExecutionInfo();
-            execInfo.setType(ExecutionType.STATEMENT);
-            execInfo.setQueries(queries);
-            execInfo.setBindingsSize(this.bindings.size());
-            execInfo.setMethod(method);
-            execInfo.setMethodArgs(args);
-            execInfo.setConnectionInfo(this.connectionInfo);
+            int bindingsSize = this.bindings.size();
 
             // API defines "execute()" returns a publisher
             Publisher<? extends Result> publisher = (Publisher<? extends Result>) result;
 
-            return interceptQueryExecution(publisher, execInfo);
+            return interceptQueryExecution(publisher, () -> {
+                MutableQueryExecutionInfo execInfo = new MutableQueryExecutionInfo();
+                execInfo.setType(ExecutionType.STATEMENT);
+                execInfo.setQueries(queries);
+                execInfo.setBindingsSize(bindingsSize);
+                execInfo.setMethod(method);
+                execInfo.setMethodArgs(args);
+                execInfo.setConnectionInfo(this.connectionInfo);
+                return execInfo;
+            });
         } else if ("returnGeneratedValues".equals(methodName)) {
             return proxy;
         }

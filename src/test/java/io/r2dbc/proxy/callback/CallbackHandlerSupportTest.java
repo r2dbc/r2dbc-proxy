@@ -21,6 +21,7 @@ import io.r2dbc.proxy.core.MethodExecutionInfo;
 import io.r2dbc.proxy.core.ProxyEventType;
 import io.r2dbc.proxy.listener.CompositeProxyExecutionListener;
 import io.r2dbc.proxy.listener.LastExecutionAwareListener;
+import io.r2dbc.proxy.listener.ProxyExecutionListener;
 import io.r2dbc.proxy.test.MockConnectionInfo;
 import io.r2dbc.spi.Batch;
 import io.r2dbc.spi.Connection;
@@ -50,7 +51,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -113,7 +116,7 @@ public class CallbackHandlerSupportTest {
         Result mockResult = MockResult.empty();
         Mono<Result> resultPublisher = Mono.just(mockResult);
 
-        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, executionInfo);
+        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, () -> executionInfo);
 
         // verifies result flux
         StepVerifier.create(result)
@@ -171,7 +174,7 @@ public class CallbackHandlerSupportTest {
         RuntimeException exception = new RuntimeException();
         Publisher<Result> publisher = TestPublisher.<Result>create().error(exception);
 
-        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, executionInfo);
+        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, () -> executionInfo);
 
         // verifies result flux
         StepVerifier.create(result)
@@ -216,7 +219,7 @@ public class CallbackHandlerSupportTest {
         Result mockResult = MockResult.empty();
         Mono<Result> resultPublisher = Mono.just(mockResult);
 
-        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, executionInfo);
+        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, () -> executionInfo);
 
 
         // Cancels immediately
@@ -267,7 +270,7 @@ public class CallbackHandlerSupportTest {
                 assertThat(executionInfo.getCurrentMappedResult()).isNull();
             });
 
-        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, executionInfo);
+        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, () -> executionInfo);
 
         // result should return a publisher that emits 3 proxy results
         // verifies result flux
@@ -338,7 +341,7 @@ public class CallbackHandlerSupportTest {
                 assertThat(executionInfo.getCurrentMappedResult()).isNull();
             });
 
-        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, executionInfo);
+        Flux<? extends Result> result = this.callbackHandlerSupport.interceptQueryExecution(publisher, () -> executionInfo);
 
         // verifies result flux
         StepVerifier.create(result)
@@ -388,7 +391,7 @@ public class CallbackHandlerSupportTest {
         Result mockResult = MockResult.empty();
         Mono<Result> resultPublisher = Mono.just(mockResult);
 
-        Flux<Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, executionInfo).cast(Result.class);
+        Flux<Result> result = this.callbackHandlerSupport.interceptQueryExecution(resultPublisher, () -> executionInfo).cast(Result.class);
 
         // verifies result flux
         StepVerifier.create(result, StepVerifierOptions.create().withInitialContext(Context.of("foo", "FOO")))
@@ -465,6 +468,44 @@ public class CallbackHandlerSupportTest {
         assertThat(afterMethodExecution.getProxyEventType()).isEqualTo(ProxyEventType.AFTER_METHOD);
 
         assertThat(afterMethodExecution.getThrown()).isNull();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void proceedExecutionWithPublisherRetry() throws Throwable {
+        // the result publisher may be subscribed multiple times. each subscription must have its own state.
+        Method beginTransactionMethod = ReflectionUtils.findMethod(Connection.class, "beginTransaction");
+        Connection target = mock(Connection.class);
+        List<MethodExecutionInfo> afterMethods = new ArrayList<>();
+        ProxyExecutionListener listener = new ProxyExecutionListener() {
+
+            @Override
+            public void afterMethod(MethodExecutionInfo executionInfo) {
+                afterMethods.add(executionInfo);
+            }
+        };
+        when(this.proxyConfig.getListeners()).thenReturn(new CompositeProxyExecutionListener(listener));
+        ConnectionInfo connectionInfo = MockConnectionInfo.empty();
+
+        // first subscription fails, second succeeds
+        RuntimeException exception = new RuntimeException();
+        AtomicInteger attempt = new AtomicInteger();
+        doReturn(Mono.defer(() -> attempt.getAndIncrement() == 0 ? Mono.error(exception) : Mono.empty()))
+            .when(target).beginTransaction();
+
+        Object result = this.callbackHandlerSupport.proceedExecution(beginTransactionMethod, target, null, listener, connectionInfo, null);
+
+        StepVerifier.create(Mono.from((Publisher<Void>) result).retry(1))
+            .verifyComplete();
+
+        // the method on target is invoked once, the result publisher is subscribed twice
+        verify(target).beginTransaction();
+
+        assertThat(afterMethods).hasSize(2);
+        assertThat(afterMethods.get(0)).isNotSameAs(afterMethods.get(1));
+        assertThat(afterMethods.get(0).getThrown()).isSameAs(exception);
+        assertThat(afterMethods.get(1).getThrown()).isNull();
+        assertThat(afterMethods.get(1).getConnectionInfo()).isSameAs(connectionInfo);
     }
 
     @SuppressWarnings("unchecked")

@@ -24,12 +24,15 @@ import io.r2dbc.proxy.core.QueryExecutionInfo;
 import io.r2dbc.proxy.core.QueryInfo;
 import io.r2dbc.proxy.core.StatementInfo;
 import io.r2dbc.proxy.listener.LastExecutionAwareListener;
+import io.r2dbc.proxy.listener.ProxyExecutionListener;
 import io.r2dbc.proxy.test.MockConnectionInfo;
 import io.r2dbc.proxy.test.MockStatementInfo;
 import io.r2dbc.spi.Result;
 import io.r2dbc.spi.Statement;
 import io.r2dbc.spi.Wrapped;
 import io.r2dbc.spi.test.MockResult;
+import io.r2dbc.spi.test.MockRow;
+import io.r2dbc.spi.test.MockRowMetadata;
 import io.r2dbc.spi.test.MockStatement;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
@@ -40,10 +43,13 @@ import reactor.test.StepVerifier;
 import reactor.util.context.ContextView;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -280,6 +286,60 @@ public class StatementCallbackHandlerTest {
             .extracting(BoundValue::getValue)
             .isEqualTo(200);
 
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void executeWithRetry() throws Throwable {
+        // the "execute" publisher may be subscribed multiple times. each subscription must have its own state.
+        List<QueryExecutionInfo> beforeQueries = new ArrayList<>();
+        List<QueryExecutionInfo> afterQueries = new ArrayList<>();
+        ProxyExecutionListener listener = new ProxyExecutionListener() {
+
+            @Override
+            public void beforeQuery(QueryExecutionInfo execInfo) {
+                beforeQueries.add(execInfo);
+            }
+
+            @Override
+            public void afterQuery(QueryExecutionInfo execInfo) {
+                afterQueries.add(execInfo);
+            }
+        };
+
+        ConnectionInfo connectionInfo = mock(ConnectionInfo.class);
+        StatementInfo statementInfo = MockStatementInfo.builder().updatedQuery("QUERY").build();
+        ProxyConfig proxyConfig = ProxyConfig.builder().listener(listener).build();
+
+        // first subscription fails, second succeeds
+        RuntimeException exception = new RuntimeException("boom");
+        AtomicInteger attempt = new AtomicInteger();
+        Statement statement = mock(Statement.class);
+        doReturn(Flux.defer(() -> attempt.getAndIncrement() == 0 ? Flux.error(exception) :
+            Flux.just(MockResult.builder().rowMetadata(MockRowMetadata.empty()).row(MockRow.empty()).build())))
+            .when(statement).execute();
+        StatementCallbackHandler callback = new StatementCallbackHandler(statement, statementInfo, connectionInfo, proxyConfig);
+
+        Flux<Object> result = Flux.from((Publisher<Result>) callback.invoke(statement, EXECUTE_METHOD, new Object[]{}))
+            .retry(1)
+            .flatMap(r -> r.map((row, metadata) -> row));
+
+        StepVerifier.create(result)
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertThat(beforeQueries).hasSize(2);
+        assertThat(afterQueries).hasSize(2);
+        assertThat(afterQueries.get(0)).isNotSameAs(afterQueries.get(1));
+
+        QueryExecutionInfo failed = afterQueries.get(0);
+        assertThat(failed.isSuccess()).isFalse();
+        assertThat(failed.getThrowable()).isSameAs(exception);
+
+        QueryExecutionInfo succeeded = afterQueries.get(1);
+        assertThat(succeeded.isSuccess()).isTrue();
+        assertThat(succeeded.getThrowable()).isNull();
+        assertThat(succeeded.getQueries()).extracting(QueryInfo::getQuery).containsExactly("QUERY");
     }
 
     @SuppressWarnings("unchecked")
