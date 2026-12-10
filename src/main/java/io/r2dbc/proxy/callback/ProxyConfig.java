@@ -41,7 +41,7 @@ public class ProxyConfig {
 
     private static final ResultRowConverter DEFAULT_RESULT_ROW_CONVERTER = ResultRowConverter.create();
 
-    private static final Clock DEFAULT_CLOCK = Clock.systemUTC();
+    private static final Clock DEFAULT_CLOCK = new MonotonicClock();
 
     private final CompositeProxyExecutionListener listeners = new CompositeProxyExecutionListener();
 
@@ -155,6 +155,7 @@ public class ProxyConfig {
 
     /**
      * Sets the {@link Clock} used to calculate elapsed time.
+     * Default is a monotonic clock based on {@link System#nanoTime()}.
      *
      * @param clock clock to use
      * @throws IllegalArgumentException if {@code clock} is {@code null}
@@ -260,7 +261,8 @@ public class ProxyConfig {
         }
 
         /**
-         * Set {@link Clock}.
+         * Set {@link Clock} used to calculate elapsed time.
+         * Default is a monotonic clock based on {@link System#nanoTime()}.
          *
          * @param clock clock to be used
          * @return builder

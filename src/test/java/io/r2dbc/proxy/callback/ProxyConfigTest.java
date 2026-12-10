@@ -52,6 +52,12 @@ public class ProxyConfigTest {
     }
 
     @Test
+    void defaultClockIsMonotonic() {
+        assertThat(new ProxyConfig().getClock()).isInstanceOf(MonotonicClock.class);
+        assertThat(ProxyConfig.builder().build().getClock()).isInstanceOf(MonotonicClock.class);
+    }
+
+    @Test
     void builder() {
         ConnectionIdManager connectionIdManager = mock(ConnectionIdManager.class);
         Clock clock = mock(Clock.class);
