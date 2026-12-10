@@ -1,6 +1,12 @@
 R2DBC Proxy Changelog
 =============================
 
+1.1.8.RELEASE
+------------------
+* Create ConnectionInfo per subscription of ConnectionFactory#create #162
+* Create execution info per subscription of proxied publishers #163
+* Use monotonic clock as default for elapsed time #164
+
 1.1.7.RELEASE
 ------------------
 * Fix query completion callbacks for Result.filter #160
