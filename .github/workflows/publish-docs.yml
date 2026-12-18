@@ -49,7 +49,7 @@ jobs:
           mkdir -p target/deploy-documents/${{ env.project_version }}/docs/html
           mkdir -p target/deploy-documents/${{ env.project_version }}/api
           cp -Rf target/generated-docs/* target/deploy-documents/${{ env.project_version }}/docs/html/
-          cp -Rf target/site/apidocs/* target/deploy-documents/${{ env.project_version }}/api/
+          cp -Rf target/reports/apidocs/* target/deploy-documents/${{ env.project_version }}/api/
           cp CHANGELOG target/deploy-documents/${{ env.project_version }}/CHANGELOG.txt
 
       - name: Prepare "current-snapshot" documents
@@ -58,7 +58,7 @@ jobs:
           mkdir -p target/deploy-documents/current-snapshot/docs/html
           mkdir -p target/deploy-documents/current-snapshot/api
           cp -Rf target/generated-docs/* target/deploy-documents/current-snapshot/docs/html/
-          cp -Rf target/site/apidocs/* target/deploy-documents/current-snapshot/api/
+          cp -Rf target/reports/apidocs/* target/deploy-documents/current-snapshot/api/
           cp CHANGELOG target/deploy-documents/current-snapshot/CHANGELOG.txt
 
       - name: Prepare "current" documents
@@ -67,7 +67,7 @@ jobs:
           mkdir -p target/deploy-documents/current/docs/html
           mkdir -p target/deploy-documents/current/api
           cp -Rf target/generated-docs/* target/deploy-documents/current/docs/html/
-          cp -Rf target/site/apidocs/* target/deploy-documents/current/api/
+          cp -Rf target/reports/apidocs/* target/deploy-documents/current/api/
           cp CHANGELOG target/deploy-documents/current/CHANGELOG.txt
 
       - name: Deploy documents
