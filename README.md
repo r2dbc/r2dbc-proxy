@@ -194,7 +194,7 @@ Building the documentation uses [maven asciidoctor plugin][asciidoctor-maven-plu
 [asciidoctor-maven-plugin]: https://github.com/asciidoctor/asciidoctor-maven-plugin
 
 
-## Staging to Maven Central
+## Publishing to Maven Central
 
 To publish a release to Maven Central, you need to create a release tag (release version) that contains the desired
 state and version numbers

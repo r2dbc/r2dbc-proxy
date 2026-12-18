@@ -15,10 +15,7 @@ if [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+\.(RC[0-9]+|M[0-9]+|RELEASE)$ ]] ; then
   printf '%s' "$GPG_PRIVATE_SUBKEY" | gpg --batch --yes --import
   gpg -k
 
-  #
-  # Stage on Maven Central
-  #
-  echo "Staging $VERSION to Central Portal"
+  echo "Deploying $VERSION to Central Portal"
 
   ./mvnw \
       -s settings.xml \
