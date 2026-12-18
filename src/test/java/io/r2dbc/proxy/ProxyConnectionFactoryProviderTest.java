@@ -22,6 +22,7 @@ import io.r2dbc.spi.ConnectionFactory;
 import io.r2dbc.spi.ConnectionFactoryOptions;
 import io.r2dbc.spi.Wrapped;
 import io.r2dbc.spi.test.MockConnectionFactory;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -57,6 +58,12 @@ public class ProxyConnectionFactoryProviderTest {
     void setUp() {
         MockConnectionFactoryProvider.reset();
         TestProxyExecutionListener.reset();
+    }
+
+    @AfterEach
+    void tearDown() {
+        // static state is shared with other test classes via ServiceLoader
+        MockConnectionFactoryProvider.reset();
     }
 
     @Test
