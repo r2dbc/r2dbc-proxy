@@ -156,6 +156,8 @@ Having trouble with R2DBC? We'd love to help!
   You can also chat with the community on [Gitter](https://gitter.im/r2dbc/r2dbc).
 * Report bugs with R2DBC Proxy at [github.com/r2dbc/r2dbc-proxy/issues](https://github.com/r2dbc/r2dbc-proxy/issues).
 
+Use [R2DBC PGP public keys](https://r2dbc.io/gpg-keys/) to verify artifact signatures.
+
 ## Reporting Issues
 
 R2DBC uses GitHub as issue tracking system to record bugs and feature requests. 
