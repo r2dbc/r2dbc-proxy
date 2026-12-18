@@ -462,7 +462,7 @@
                         <plugin>
                             <groupId>org.apache.maven.plugins</groupId>
                             <artifactId>maven-gpg-plugin</artifactId>
-                            <version>1.6</version>
+                            <version>3.2.8</version>
                             <executions>
                                 <execution>
                                     <id>sign-artifacts</id>
@@ -471,10 +471,7 @@
                                         <goal>sign</goal>
                                     </goals>
                                     <configuration>
-                                        <gpgArguments>
-                                            <arg>--pinentry-mode</arg>
-                                            <arg>loopback</arg>
-                                        </gpgArguments>
+                                        <bestPractices>true</bestPractices>
                                     </configuration>
                                 </execution>
                             </executions>
